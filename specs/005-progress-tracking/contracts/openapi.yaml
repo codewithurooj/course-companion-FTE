@@ -1,0 +1,780 @@
+openapi: 3.1.0
+info:
+  title: Course Companion FTE - Progress Tracking API
+  version: 1.0.0
+  description: |
+    Progress tracking system API for Course Companion FTE.
+
+    **Phase 1 Constraints:**
+    - All operations are deterministic database reads/writes
+    - Zero LLM inference calls
+    - Achievement awarding is rule-based only
+    - All timestamps in UTC
+
+servers:
+  - url: /api/v1
+    description: API v1
+
+tags:
+  - name: Progress
+    description: Chapter completion tracking and progress summaries
+  - name: Streak
+    description: Learning streak tracking
+  - name: QuizHistory
+    description: Quiz attempt history retrieval
+  - name: Achievements
+    description: Achievement catalog and earned badges
+
+paths:
+  /users/{user_id}/progress:
+    get:
+      operationId: getOverallProgress
+      tags: [Progress]
+      summary: Get overall progress summary
+      description: |
+        Returns the user's complete progress summary across all published courses,
+        including total chapters completed, courses in progress, and overall
+        completion percentage.
+
+        **FR-005, FR-007**
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      responses:
+        '200':
+          description: Overall progress retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OverallProgressResponse'
+              examples:
+                activeUser:
+                  summary: User with varied progress
+                  value:
+                    user_id: "880e8400-e29b-41d4-a716-446655440003"
+                    total_courses: 3
+                    courses_in_progress: 2
+                    courses_completed: 1
+                    total_chapters_completed: 15
+                    overall_completion_percentage: 62.5
+                    courses:
+                      - course_id: "110e8400-e29b-41d4-a716-446655440001"
+                        course_title: "Python Fundamentals"
+                        total_chapters: 10
+                        completed_chapters: 10
+                        in_progress_chapters: 0
+                        completion_percentage: 100.0
+                      - course_id: "110e8400-e29b-41d4-a716-446655440002"
+                        course_title: "Advanced FastAPI"
+                        total_chapters: 8
+                        completed_chapters: 3
+                        in_progress_chapters: 1
+                        completion_percentage: 37.5
+                      - course_id: "110e8400-e29b-41d4-a716-446655440003"
+                        course_title: "Data Science Basics"
+                        total_chapters: 6
+                        completed_chapters: 2
+                        in_progress_chapters: 0
+                        completion_percentage: 33.3
+                newUser:
+                  summary: User with no progress
+                  value:
+                    user_id: "880e8400-e29b-41d4-a716-446655440099"
+                    total_courses: 3
+                    courses_in_progress: 0
+                    courses_completed: 0
+                    total_chapters_completed: 0
+                    overall_completion_percentage: 0.0
+                    courses: []
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "user_not_found"
+                message: "User with ID 'xxx' does not exist"
+
+  /users/{user_id}/progress/{course_id}:
+    get:
+      operationId: getCourseProgress
+      tags: [Progress]
+      summary: Get course-specific progress
+      description: |
+        Returns chapter-by-chapter progress for a specific course, including
+        each chapter's status, timestamps, and overall course completion percentage.
+
+        Chapters without explicit progress records are returned as "not_started".
+
+        **FR-006, FR-007**
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+        - name: course_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Course UUID
+      responses:
+        '200':
+          description: Course progress retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseProgressResponse'
+              example:
+                user_id: "880e8400-e29b-41d4-a716-446655440003"
+                course_id: "110e8400-e29b-41d4-a716-446655440002"
+                course_title: "Advanced FastAPI"
+                total_chapters: 8
+                completed_chapters: 3
+                completion_percentage: 37.5
+                chapters:
+                  - chapter_id: "660e8400-e29b-41d4-a716-446655440001"
+                    title: "Introduction"
+                    order: 1
+                    status: "completed"
+                    started_at: "2026-02-01T09:00:00Z"
+                    completed_at: "2026-02-01T10:00:00Z"
+                    last_accessed: "2026-02-01T10:00:00Z"
+                  - chapter_id: "660e8400-e29b-41d4-a716-446655440002"
+                    title: "Dependency Injection"
+                    order: 2
+                    status: "completed"
+                    started_at: "2026-02-02T09:00:00Z"
+                    completed_at: "2026-02-02T11:00:00Z"
+                    last_accessed: "2026-02-02T11:00:00Z"
+                  - chapter_id: "660e8400-e29b-41d4-a716-446655440003"
+                    title: "Async Patterns"
+                    order: 3
+                    status: "in_progress"
+                    started_at: "2026-02-03T09:00:00Z"
+                    completed_at: null
+                    last_accessed: "2026-02-04T14:00:00Z"
+                  - chapter_id: "660e8400-e29b-41d4-a716-446655440004"
+                    title: "Testing"
+                    order: 4
+                    status: "not_started"
+                    started_at: null
+                    completed_at: null
+                    last_accessed: null
+        '404':
+          description: User or course not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                userNotFound:
+                  summary: User does not exist
+                  value:
+                    error: "user_not_found"
+                    message: "User with ID 'xxx' does not exist"
+                courseNotFound:
+                  summary: Course does not exist
+                  value:
+                    error: "course_not_found"
+                    message: "Course with ID 'xxx' does not exist"
+
+  /users/{user_id}/progress/{chapter_id}:
+    put:
+      operationId: updateChapterProgress
+      tags: [Progress]
+      summary: Update chapter completion status
+      description: |
+        Updates the progress status for a specific chapter. Supports transitions
+        in any direction (not_started, in_progress, completed) to allow re-studying.
+
+        Side effects:
+        - Updates user's streak
+        - Evaluates achievement conditions
+        - Returns any newly awarded achievements
+
+        **FR-008 through FR-011**
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+        - name: chapter_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Chapter UUID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProgressUpdateRequest'
+            example:
+              status: "completed"
+      responses:
+        '200':
+          description: Progress updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgressUpdateResponse'
+              example:
+                user_id: "880e8400-e29b-41d4-a716-446655440003"
+                chapter_id: "660e8400-e29b-41d4-a716-446655440001"
+                status: "completed"
+                started_at: "2026-02-04T09:00:00Z"
+                completed_at: "2026-02-05T10:30:00Z"
+                last_accessed: "2026-02-05T10:30:00Z"
+                newly_awarded_achievements:
+                  - id: "first_steps"
+                    name: "First Steps"
+                    description: "Complete your first chapter"
+                    icon: "footprints"
+                    earned: true
+                    earned_at: "2026-02-05T10:30:00Z"
+        '404':
+          description: User or chapter not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                userNotFound:
+                  value:
+                    error: "user_not_found"
+                    message: "User with ID 'xxx' does not exist"
+                chapterNotFound:
+                  value:
+                    error: "chapter_not_found"
+                    message: "Chapter with ID 'xxx' does not exist"
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /users/{user_id}/streak:
+    get:
+      operationId: getUserStreak
+      tags: [Streak]
+      summary: Get user's learning streak
+      description: |
+        Returns the user's current consecutive-day streak and their longest
+        all-time streak. Streaks are calculated based on UTC day boundaries.
+
+        **FR-012 through FR-015**
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      responses:
+        '200':
+          description: Streak info retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StreakResponse'
+              examples:
+                activeStreak:
+                  summary: User with active streak
+                  value:
+                    user_id: "880e8400-e29b-41d4-a716-446655440003"
+                    current_streak: 7
+                    longest_streak: 15
+                    last_activity_date: "2026-02-05"
+                noActivity:
+                  summary: User with no activity
+                  value:
+                    user_id: "880e8400-e29b-41d4-a716-446655440099"
+                    current_streak: 0
+                    longest_streak: 0
+                    last_activity_date: null
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /users/{user_id}/quiz-history:
+    get:
+      operationId: getUserQuizHistory
+      tags: [QuizHistory]
+      summary: Get user's quiz attempt history
+      description: |
+        Returns all quiz attempts for a user in reverse chronological order
+        (most recent first). Supports optional course_id filter.
+
+        Reads from the existing quiz_attempts table (Feature 004).
+
+        **FR-016 through FR-018**
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+        - name: course_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Optional course UUID to filter results
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+          description: Maximum results to return
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+          description: Number of results to skip
+      responses:
+        '200':
+          description: Quiz history retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuizHistoryResponse'
+              example:
+                user_id: "880e8400-e29b-41d4-a716-446655440003"
+                total_attempts: 5
+                attempts:
+                  - attempt_id: "770e8400-e29b-41d4-a716-446655440002"
+                    quiz_id: "550e8400-e29b-41d4-a716-446655440000"
+                    quiz_title: "Python Basics Quiz"
+                    chapter_id: "660e8400-e29b-41d4-a716-446655440001"
+                    course_id: "110e8400-e29b-41d4-a716-446655440001"
+                    score: 100
+                    passed: true
+                    attempted_at: "2026-02-05T10:30:00Z"
+                  - attempt_id: "770e8400-e29b-41d4-a716-446655440003"
+                    quiz_id: "550e8400-e29b-41d4-a716-446655440000"
+                    quiz_title: "Python Basics Quiz"
+                    chapter_id: "660e8400-e29b-41d4-a716-446655440001"
+                    course_id: "110e8400-e29b-41d4-a716-446655440001"
+                    score: 67
+                    passed: false
+                    attempted_at: "2026-02-04T14:20:00Z"
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /users/{user_id}/achievements:
+    get:
+      operationId: getUserAchievements
+      tags: [Achievements]
+      summary: Get user's achievements
+      description: |
+        Returns all achievements (both earned and available) for a user.
+        Earned achievements include the earned_at timestamp; unearned
+        achievements show available goals to work toward.
+
+        **FR-019 through FR-022**
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      responses:
+        '200':
+          description: Achievements retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AchievementsResponse'
+              example:
+                user_id: "880e8400-e29b-41d4-a716-446655440003"
+                earned_count: 3
+                total_available: 8
+                achievements:
+                  - id: "first_steps"
+                    name: "First Steps"
+                    description: "Complete your first chapter"
+                    icon: "footprints"
+                    earned: true
+                    earned_at: "2026-02-01T10:00:00Z"
+                  - id: "quiz_whiz"
+                    name: "Quiz Whiz"
+                    description: "Pass your first quiz"
+                    icon: "brain"
+                    earned: true
+                    earned_at: "2026-02-02T14:00:00Z"
+                  - id: "streak_3"
+                    name: "Three Day Streak"
+                    description: "Study for 3 consecutive days"
+                    icon: "fire"
+                    earned: true
+                    earned_at: "2026-02-03T09:00:00Z"
+                  - id: "bookworm"
+                    name: "Bookworm"
+                    description: "Complete 10 chapters"
+                    icon: "books"
+                    earned: false
+                    earned_at: null
+                  - id: "course_complete"
+                    name: "Course Complete"
+                    description: "Complete all chapters in a course"
+                    icon: "trophy"
+                    earned: false
+                    earned_at: null
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  parameters:
+    UserIdPath:
+      name: user_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: User UUID
+
+  schemas:
+    # Request Schemas
+    ProgressUpdateRequest:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [not_started, in_progress, completed]
+          description: New chapter progress status
+
+    # Response Schemas
+    CourseProgressSummary:
+      type: object
+      required:
+        - course_id
+        - course_title
+        - total_chapters
+        - completed_chapters
+        - in_progress_chapters
+        - completion_percentage
+      properties:
+        course_id:
+          type: string
+          format: uuid
+        course_title:
+          type: string
+        total_chapters:
+          type: integer
+          minimum: 0
+        completed_chapters:
+          type: integer
+          minimum: 0
+        in_progress_chapters:
+          type: integer
+          minimum: 0
+        completion_percentage:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 100
+          description: Rounded to one decimal place (FR-007)
+
+    OverallProgressResponse:
+      type: object
+      required:
+        - user_id
+        - total_courses
+        - courses_in_progress
+        - courses_completed
+        - total_chapters_completed
+        - overall_completion_percentage
+        - courses
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        total_courses:
+          type: integer
+          minimum: 0
+        courses_in_progress:
+          type: integer
+          minimum: 0
+        courses_completed:
+          type: integer
+          minimum: 0
+        total_chapters_completed:
+          type: integer
+          minimum: 0
+        overall_completion_percentage:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 100
+        courses:
+          type: array
+          items:
+            $ref: '#/components/schemas/CourseProgressSummary'
+
+    ChapterProgressItem:
+      type: object
+      required:
+        - chapter_id
+        - title
+        - order
+        - status
+      properties:
+        chapter_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        order:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [not_started, in_progress, completed]
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_accessed:
+          type: string
+          format: date-time
+          nullable: true
+
+    CourseProgressResponse:
+      type: object
+      required:
+        - user_id
+        - course_id
+        - course_title
+        - total_chapters
+        - completed_chapters
+        - completion_percentage
+        - chapters
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        course_id:
+          type: string
+          format: uuid
+        course_title:
+          type: string
+        total_chapters:
+          type: integer
+          minimum: 0
+        completed_chapters:
+          type: integer
+          minimum: 0
+        completion_percentage:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 100
+        chapters:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChapterProgressItem'
+
+    ProgressUpdateResponse:
+      type: object
+      required:
+        - user_id
+        - chapter_id
+        - status
+        - last_accessed
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        chapter_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [not_started, in_progress, completed]
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_accessed:
+          type: string
+          format: date-time
+        newly_awarded_achievements:
+          type: array
+          items:
+            $ref: '#/components/schemas/AchievementResponse'
+          default: []
+
+    StreakResponse:
+      type: object
+      required:
+        - user_id
+        - current_streak
+        - longest_streak
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        current_streak:
+          type: integer
+          minimum: 0
+        longest_streak:
+          type: integer
+          minimum: 0
+        last_activity_date:
+          type: string
+          format: date
+          nullable: true
+
+    QuizHistoryItem:
+      type: object
+      required:
+        - attempt_id
+        - quiz_id
+        - quiz_title
+        - chapter_id
+        - course_id
+        - score
+        - passed
+        - attempted_at
+      properties:
+        attempt_id:
+          type: string
+          format: uuid
+        quiz_id:
+          type: string
+          format: uuid
+        quiz_title:
+          type: string
+        chapter_id:
+          type: string
+          format: uuid
+        course_id:
+          type: string
+          format: uuid
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        passed:
+          type: boolean
+        attempted_at:
+          type: string
+          format: date-time
+
+    QuizHistoryResponse:
+      type: object
+      required:
+        - user_id
+        - total_attempts
+        - attempts
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        total_attempts:
+          type: integer
+          minimum: 0
+        attempts:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuizHistoryItem'
+
+    AchievementResponse:
+      type: object
+      required:
+        - id
+        - name
+        - description
+        - earned
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        icon:
+          type: string
+          nullable: true
+        earned:
+          type: boolean
+        earned_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    AchievementsResponse:
+      type: object
+      required:
+        - user_id
+        - earned_count
+        - total_available
+        - achievements
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        earned_count:
+          type: integer
+          minimum: 0
+        total_available:
+          type: integer
+          minimum: 0
+        achievements:
+          type: array
+          items:
+            $ref: '#/components/schemas/AchievementResponse'
+
+    # Error Schemas
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          description: Error code
+        message:
+          type: string
+          description: Human-readable message
+        details:
+          type: object
+          nullable: true
+          additionalProperties: true
+
+    ValidationError:
+      type: object
+      required:
+        - detail
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            properties:
+              loc:
+                type: array
+                items:
+                  oneOf:
+                    - type: string
+                    - type: integer
+              msg:
+                type: string
+              type:
+                type: string

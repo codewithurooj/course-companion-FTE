@@ -1,0 +1,236 @@
+openapi: 3.1.0
+info:
+  title: Course Companion FTE - LLM-Graded Assessment API
+  version: 1.0.0
+  description: >
+    Premium API for LLM-graded free-form assessment evaluation.
+    Phase 2 hybrid intelligence feature. Requires Pro or Team tier subscription.
+
+paths:
+  /premium/assess:
+    post:
+      operationId: submitAssessment
+      summary: Submit a free-form answer for LLM-based evaluation
+      description: >
+        Evaluates a student's free-form written answer against a rubric using
+        Claude Sonnet. Returns score, feedback, strengths, areas to improve,
+        and a model answer. Requires Pro or Team tier. Rate limited to 10/day
+        (Pro) or 20/day (Team).
+      tags:
+        - Premium
+        - Assessment
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssessmentRequest'
+            examples:
+              recursion_explanation:
+                summary: Explain recursion
+                value:
+                  question: "Explain how recursion works with an example."
+                  student_answer: "Recursion is when a function calls itself. For example, factorial(n) = n * factorial(n-1) with base case factorial(1) = 1."
+                  rubric: "Must explain self-referential function calls (2pts), base case (2pts), provide working example (3pts), explain call stack (3pts)"
+                  max_points: 10
+      responses:
+        '200':
+          description: Assessment evaluated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssessmentResult'
+              examples:
+                llm_graded:
+                  summary: LLM-graded response
+                  value:
+                    score: 7
+                    feedback: "Good understanding of recursion fundamentals. You correctly identified that recursion involves a function calling itself and provided the factorial example with a proper base case. To improve, explain how the call stack builds up and unwinds during recursive calls."
+                    strengths:
+                      - "Correctly defined recursion as self-referential function calls"
+                      - "Provided a valid factorial example"
+                      - "Identified the base case correctly"
+                    areas_to_improve:
+                      - "Explain the call stack mechanism"
+                      - "Show how recursive calls build up before resolving"
+                    model_answer: "Recursion is a programming technique where a function calls itself to solve a problem by breaking it into smaller subproblems. Each recursive call must have a base case to prevent infinite recursion. For example, factorial(n) = n * factorial(n-1) with base case factorial(1) = 1. When factorial(3) is called, the call stack builds: factorial(3) waits for factorial(2), which waits for factorial(1). When factorial(1) returns 1, the stack unwinds: factorial(2) = 2*1 = 2, factorial(3) = 3*2 = 6."
+                    remaining_assessments: 5
+                    evaluation_method: "llm"
+                fallback_graded:
+                  summary: Fallback evaluation (LLM unavailable)
+                  value:
+                    score: 3
+                    feedback: "This assessment was evaluated using a simplified method due to temporary LLM unavailability. For a detailed evaluation, please resubmit."
+                    strengths:
+                      - "Answer was submitted"
+                    areas_to_improve:
+                      - "Resubmit for detailed LLM feedback"
+                    model_answer: "Please resubmit for a model answer."
+                    remaining_assessments: 5
+                    evaluation_method: "rule-based-fallback"
+        '403':
+          description: Insufficient subscription tier
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                free_tier:
+                  value:
+                    error:
+                      code: "INSUFFICIENT_TIER"
+                      message: "LLM-graded assessments require a Pro subscription ($19.99/mo). Upgrade to access AI-powered evaluation."
+                      details:
+                        required_tier: "pro"
+                        current_tier: "free"
+                        upgrade_url: "/upgrade"
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                empty_answer:
+                  value:
+                    error:
+                      code: "VALIDATION_ERROR"
+                      message: "Validation failed"
+                      details:
+                        field: "student_answer"
+                        message: "Answer cannot be empty"
+                answer_too_long:
+                  value:
+                    error:
+                      code: "VALIDATION_ERROR"
+                      message: "Validation failed"
+                      details:
+                        field: "student_answer"
+                        message: "Answer exceeds maximum length of 4000 characters"
+                invalid_max_points:
+                  value:
+                    error:
+                      code: "VALIDATION_ERROR"
+                      message: "Validation failed"
+                      details:
+                        field: "max_points"
+                        message: "max_points must be between 1 and 100"
+        '429':
+          description: Daily rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                rate_limited:
+                  value:
+                    error:
+                      code: "RATE_LIMIT_EXCEEDED"
+                      message: "Daily assessment limit reached (10/10). Limit resets at midnight UTC."
+                      details:
+                        daily_limit: 10
+                        used_today: 10
+                        resets_at: "2026-02-14T00:00:00Z"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: API key or user authentication token
+
+  schemas:
+    AssessmentRequest:
+      type: object
+      required:
+        - question
+        - student_answer
+        - rubric
+        - max_points
+      properties:
+        question:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: The question being answered
+        student_answer:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          description: The student's free-form written answer
+        rubric:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: Grading criteria for evaluation
+        max_points:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: Maximum points possible for this question
+
+    AssessmentResult:
+      type: object
+      required:
+        - score
+        - feedback
+        - strengths
+        - areas_to_improve
+        - model_answer
+        - remaining_assessments
+        - evaluation_method
+      properties:
+        score:
+          type: integer
+          minimum: 0
+          description: Points awarded (0 to max_points)
+        feedback:
+          type: string
+          description: Constructive feedback on the answer
+        strengths:
+          type: array
+          items:
+            type: string
+          description: List of things the student did well
+        areas_to_improve:
+          type: array
+          items:
+            type: string
+          description: List of areas for improvement
+        model_answer:
+          type: string
+          description: An ideal answer for reference
+        remaining_assessments:
+          type: integer
+          minimum: 0
+          description: Remaining daily assessments for the user
+        evaluation_method:
+          type: string
+          enum:
+            - llm
+            - rule-based-fallback
+          description: Method used for evaluation
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              description: Machine-readable error code
+            message:
+              type: string
+              description: Human-readable error message
+            details:
+              type: object
+              additionalProperties: true
+              description: Additional error context

@@ -1,0 +1,27 @@
+# Course Companion - ChatGPT Custom GPT Manifest
+# Use this as reference when configuring the GPT in GPT Builder.
+
+name: "Course Companion"
+description: >
+  24/7 AI-powered educational tutor for programming courses.
+  Learn at your own pace with personalized explanations, quizzes,
+  progress tracking, and Socratic guidance.
+
+auth:
+  type: api_key
+  auth_type: bearer
+  # Set the API key in GPT Builder under Authentication > API Key
+  # The key must match CHATGPT_API_KEY env var on the backend
+
+actions:
+  schema_url: "{BASE_URL}/openapi-chatgpt.json"
+  # Replace {BASE_URL} with your deployed backend URL
+  # e.g. https://course-companion.fly.dev/openapi-chatgpt.json
+
+privacy_policy_url: "{BASE_URL}/privacy"
+
+conversation_starters:
+  - "What will I learn in this course?"
+  - "Quiz me on what I've learned"
+  - "How am I doing so far?"
+  - "Explain [concept] to me"

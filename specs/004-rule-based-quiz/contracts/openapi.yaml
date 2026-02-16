@@ -1,0 +1,479 @@
+openapi: 3.1.0
+info:
+  title: Course Companion FTE - Quiz API
+  version: 1.0.0
+  description: |
+    Rule-based quiz system API for Course Companion FTE.
+
+    **Phase 1 Constraints:**
+    - All grading is deterministic (NO LLM inference)
+    - Exact match grading for all question types
+    - Fill-in-blank uses case-insensitive matching
+
+servers:
+  - url: /api/v1
+    description: API v1
+
+tags:
+  - name: Quiz
+    description: Quiz retrieval and submission operations
+  - name: Attempts
+    description: Quiz attempt history
+
+paths:
+  /chapters/{chapter_id}/quiz:
+    get:
+      operationId: getChapterQuiz
+      tags: [Quiz]
+      summary: Get quiz for a chapter
+      description: |
+        Retrieves the quiz associated with a chapter.
+        **Note:** Correct answers and explanations are NOT included in the response.
+        These are only revealed after quiz submission.
+      parameters:
+        - name: chapter_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Chapter UUID
+      responses:
+        '200':
+          description: Quiz retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuizResponse'
+              example:
+                id: "550e8400-e29b-41d4-a716-446655440000"
+                chapter_id: "660e8400-e29b-41d4-a716-446655440001"
+                title: "Python Basics Quiz"
+                passing_score: 70
+                question_count: 3
+                questions:
+                  - id: "q1"
+                    question_type: "multiple_choice"
+                    prompt: "What keyword defines a function in Python?"
+                    options:
+                      - id: "a"
+                        text: "function"
+                      - id: "b"
+                        text: "def"
+                      - id: "c"
+                        text: "fn"
+                  - id: "q2"
+                    question_type: "true_false"
+                    prompt: "Python is statically typed."
+                  - id: "q3"
+                    question_type: "fill_in_blank"
+                    prompt: "Use _____ to print output."
+        '404':
+          description: Chapter or quiz not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                chapterNotFound:
+                  summary: Chapter does not exist
+                  value:
+                    error: "chapter_not_found"
+                    message: "Chapter with ID 'xxx' does not exist"
+                noQuizForChapter:
+                  summary: Chapter has no quiz
+                  value:
+                    error: "no_quiz_for_chapter"
+                    message: "No quiz exists for chapter 'xxx'"
+
+  /quizzes/{quiz_id}/submit:
+    post:
+      operationId: submitQuiz
+      tags: [Quiz]
+      summary: Submit quiz answers for grading
+      description: |
+        Submits answers for grading. Returns score, pass/fail status, and
+        per-question feedback including correct answers and explanations.
+
+        **Grading Rules:**
+        - Multiple choice: Exact match on option ID (case-insensitive)
+        - True/false: Boolean equality
+        - Fill-in-blank: Case-insensitive, whitespace-trimmed match
+
+        **Edge Cases:**
+        - Missing answers: Graded as incorrect
+        - Extra question IDs: Ignored
+        - Invalid question IDs: Returns 400 error
+      parameters:
+        - name: quiz_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Quiz UUID
+        - name: X-User-ID
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: User UUID (from authentication)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuizSubmission'
+            example:
+              answers:
+                q1: "b"
+                q2: false
+                q3: "print"
+      responses:
+        '200':
+          description: Quiz graded successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuizResult'
+              example:
+                attempt_id: "770e8400-e29b-41d4-a716-446655440002"
+                quiz_id: "550e8400-e29b-41d4-a716-446655440000"
+                score: 100
+                passed: true
+                passing_score: 70
+                total_questions: 3
+                correct_count: 3
+                per_question_feedback:
+                  - question_id: "q1"
+                    submitted_answer: "b"
+                    correct_answer: "b"
+                    is_correct: true
+                    explanation: "The 'def' keyword defines functions in Python."
+                  - question_id: "q2"
+                    submitted_answer: false
+                    correct_answer: false
+                    is_correct: true
+                    explanation: "Python is dynamically typed."
+                  - question_id: "q3"
+                    submitted_answer: "print"
+                    correct_answer: "print"
+                    is_correct: true
+                    explanation: "The print() function outputs to console."
+        '400':
+          description: Invalid submission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "invalid_question_ids"
+                message: "Submission contains invalid question IDs"
+                details:
+                  invalid_ids: ["q99", "q100"]
+        '404':
+          description: Quiz not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /users/{user_id}/quizzes/{quiz_id}/attempts:
+    get:
+      operationId: getUserQuizAttempts
+      tags: [Attempts]
+      summary: Get user's attempts for a quiz
+      description: Returns all attempts by a user for a specific quiz, ordered by most recent first.
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: quiz_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Attempt history retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttemptHistoryResponse'
+              example:
+                quiz_id: "550e8400-e29b-41d4-a716-446655440000"
+                quiz_title: "Python Basics Quiz"
+                passing_score: 70
+                attempts:
+                  - id: "770e8400-e29b-41d4-a716-446655440002"
+                    quiz_id: "550e8400-e29b-41d4-a716-446655440000"
+                    score: 100
+                    passed: true
+                    created_at: "2026-02-05T10:30:00Z"
+                  - id: "770e8400-e29b-41d4-a716-446655440003"
+                    quiz_id: "550e8400-e29b-41d4-a716-446655440000"
+                    score: 67
+                    passed: false
+                    created_at: "2026-02-04T14:20:00Z"
+                best_score: 100
+                attempt_count: 2
+        '404':
+          description: User or quiz not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    # Request Schemas
+    QuizSubmission:
+      type: object
+      required:
+        - answers
+      properties:
+        answers:
+          type: object
+          description: Map of question_id to answer value
+          additionalProperties:
+            oneOf:
+              - type: string
+              - type: boolean
+          example:
+            q1: "b"
+            q2: true
+            q3: "print"
+
+    # Response Schemas
+    QuestionOption:
+      type: object
+      required:
+        - id
+        - text
+      properties:
+        id:
+          type: string
+          description: Option identifier (a, b, c, d)
+        text:
+          type: string
+          description: Option text
+
+    QuestionResponse:
+      type: object
+      required:
+        - id
+        - question_type
+        - prompt
+      properties:
+        id:
+          type: string
+          description: Question identifier
+        question_type:
+          type: string
+          enum: [multiple_choice, true_false, fill_in_blank]
+        prompt:
+          type: string
+          description: Question text
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuestionOption'
+          nullable: true
+          description: Options (only for multiple_choice)
+
+    QuizResponse:
+      type: object
+      required:
+        - id
+        - chapter_id
+        - title
+        - passing_score
+        - question_count
+        - questions
+      properties:
+        id:
+          type: string
+          format: uuid
+        chapter_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        passing_score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        question_count:
+          type: integer
+          minimum: 1
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuestionResponse'
+
+    QuestionFeedback:
+      type: object
+      required:
+        - question_id
+        - correct_answer
+        - is_correct
+        - explanation
+      properties:
+        question_id:
+          type: string
+        submitted_answer:
+          oneOf:
+            - type: string
+            - type: boolean
+            - type: 'null'
+        correct_answer:
+          oneOf:
+            - type: string
+            - type: boolean
+        is_correct:
+          type: boolean
+        explanation:
+          type: string
+
+    QuizResult:
+      type: object
+      required:
+        - attempt_id
+        - quiz_id
+        - score
+        - passed
+        - passing_score
+        - total_questions
+        - correct_count
+        - per_question_feedback
+      properties:
+        attempt_id:
+          type: string
+          format: uuid
+        quiz_id:
+          type: string
+          format: uuid
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Percentage score
+        passed:
+          type: boolean
+        passing_score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        total_questions:
+          type: integer
+          minimum: 1
+        correct_count:
+          type: integer
+          minimum: 0
+        per_question_feedback:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuestionFeedback'
+
+    AttemptSummary:
+      type: object
+      required:
+        - id
+        - quiz_id
+        - score
+        - passed
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        quiz_id:
+          type: string
+          format: uuid
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        passed:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    AttemptHistoryResponse:
+      type: object
+      required:
+        - quiz_id
+        - quiz_title
+        - passing_score
+        - attempts
+        - attempt_count
+      properties:
+        quiz_id:
+          type: string
+          format: uuid
+        quiz_title:
+          type: string
+        passing_score:
+          type: integer
+        attempts:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttemptSummary'
+        best_score:
+          type: integer
+          nullable: true
+          description: Highest score achieved, null if no attempts
+        attempt_count:
+          type: integer
+          minimum: 0
+
+    # Error Schemas
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          description: Error code
+        message:
+          type: string
+          description: Human-readable message
+        details:
+          type: object
+          nullable: true
+          additionalProperties: true
+
+    ValidationError:
+      type: object
+      required:
+        - detail
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            properties:
+              loc:
+                type: array
+                items:
+                  oneOf:
+                    - type: string
+                    - type: integer
+              msg:
+                type: string
+              type:
+                type: string

@@ -1,0 +1,443 @@
+openapi: 3.1.0
+info:
+  title: Course Companion FTE - Chapter Navigation API
+  description: |
+    Deterministic chapter navigation endpoints for Course Companion FTE.
+    All endpoints are Zero-Backend-LLM compliant (Phase 1).
+  version: 1.0.0
+  contact:
+    name: Course Companion FTE Team
+
+servers:
+  - url: /api/v1
+    description: API v1
+
+tags:
+  - name: navigation
+    description: Chapter navigation operations
+
+paths:
+  /chapters/{chapter_id}/next:
+    get:
+      summary: Get next chapter
+      description: |
+        Returns metadata for the next chapter in sequence based on order field.
+        Returns null chapter when at the last chapter of the course.
+      operationId: getNextChapter
+      tags:
+        - navigation
+      parameters:
+        - name: chapter_id
+          in: path
+          required: true
+          description: Current chapter UUID
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/UserTierHeader'
+      responses:
+        '200':
+          description: Next chapter metadata or null indicator
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NextChapterResponse'
+              examples:
+                hasNext:
+                  summary: Next chapter exists
+                  value:
+                    chapter:
+                      id: "550e8400-e29b-41d4-a716-446655440001"
+                      title: "Chapter 2: Getting Started"
+                      order: 2
+                      is_locked: false
+                    message: null
+                noNext:
+                  summary: Last chapter (no next)
+                  value:
+                    chapter: null
+                    message: "No next chapter"
+        '404':
+          description: Chapter not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "chapter_not_found"
+                message: "Chapter 550e8400-e29b-41d4-a716-446655440000 not found"
+
+  /chapters/{chapter_id}/previous:
+    get:
+      summary: Get previous chapter
+      description: |
+        Returns metadata for the previous chapter in sequence based on order field.
+        Returns null chapter when at the first chapter of the course.
+      operationId: getPreviousChapter
+      tags:
+        - navigation
+      parameters:
+        - name: chapter_id
+          in: path
+          required: true
+          description: Current chapter UUID
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/UserTierHeader'
+      responses:
+        '200':
+          description: Previous chapter metadata or null indicator
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreviousChapterResponse'
+              examples:
+                hasPrevious:
+                  summary: Previous chapter exists
+                  value:
+                    chapter:
+                      id: "550e8400-e29b-41d4-a716-446655440000"
+                      title: "Chapter 1: Introduction"
+                      order: 1
+                      is_locked: false
+                    message: null
+                noPrevious:
+                  summary: First chapter (no previous)
+                  value:
+                    chapter: null
+                    message: "No previous chapter"
+        '404':
+          description: Chapter not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /courses/{course_id}/toc:
+    get:
+      summary: Get table of contents
+      description: |
+        Returns complete table of contents for a course with all chapter metadata.
+        When authenticated, includes completion status for each chapter.
+        Lock status is always included based on user tier and chapter premium flag.
+      operationId: getTableOfContents
+      tags:
+        - navigation
+      parameters:
+        - name: course_id
+          in: path
+          required: true
+          description: Course UUID
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/UserTierHeader'
+        - $ref: '#/components/parameters/UserIdHeader'
+      responses:
+        '200':
+          description: Table of contents with all chapters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TableOfContentsResponse'
+              examples:
+                authenticated:
+                  summary: Authenticated user (with completion)
+                  value:
+                    course_id: "550e8400-e29b-41d4-a716-446655440000"
+                    course_title: "Python Fundamentals"
+                    chapters:
+                      - id: "550e8400-e29b-41d4-a716-446655440001"
+                        title: "Introduction"
+                        order: 1
+                        is_locked: false
+                        is_completed: true
+                      - id: "550e8400-e29b-41d4-a716-446655440002"
+                        title: "Variables"
+                        order: 2
+                        is_locked: false
+                        is_completed: true
+                      - id: "550e8400-e29b-41d4-a716-446655440003"
+                        title: "Advanced Topics"
+                        order: 3
+                        is_locked: true
+                        is_completed: false
+                    total_chapters: 3
+                    completed_count: 2
+                unauthenticated:
+                  summary: Unauthenticated user (no completion)
+                  value:
+                    course_id: "550e8400-e29b-41d4-a716-446655440000"
+                    course_title: "Python Fundamentals"
+                    chapters:
+                      - id: "550e8400-e29b-41d4-a716-446655440001"
+                        title: "Introduction"
+                        order: 1
+                        is_locked: false
+                      - id: "550e8400-e29b-41d4-a716-446655440002"
+                        title: "Variables"
+                        order: 2
+                        is_locked: false
+                      - id: "550e8400-e29b-41d4-a716-446655440003"
+                        title: "Advanced Topics"
+                        order: 3
+                        is_locked: true
+                    total_chapters: 3
+        '404':
+          description: Course not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /users/{user_id}/current-chapter:
+    get:
+      summary: Get user's current chapter
+      description: |
+        Returns the user's current learning position (last accessed chapter) for their active course.
+        For new users with no history, returns the first chapter of the default course.
+      operationId: getCurrentChapter
+      tags:
+        - navigation
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          description: User UUID
+          schema:
+            type: string
+            format: uuid
+        - name: course_id
+          in: query
+          required: false
+          description: Specific course UUID (optional, uses last accessed if not provided)
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/UserTierHeader'
+      responses:
+        '200':
+          description: User's current chapter position
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentChapterResponse'
+              example:
+                course_id: "550e8400-e29b-41d4-a716-446655440000"
+                course_title: "Python Fundamentals"
+                current_chapter:
+                  id: "550e8400-e29b-41d4-a716-446655440003"
+                  title: "Chapter 7: Functions"
+                  order: 7
+                  is_locked: false
+                last_accessed: "2026-02-05T10:30:00Z"
+        '404':
+          description: User not found or no position recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                userNotFound:
+                  summary: Invalid user ID
+                  value:
+                    error: "user_not_found"
+                    message: "User 550e8400-e29b-41d4-a716-446655440099 not found"
+                noPosition:
+                  summary: New user with no history
+                  value:
+                    error: "position_not_found"
+                    message: "No learning position found for user"
+
+components:
+  parameters:
+    UserTierHeader:
+      name: X-User-Tier
+      in: header
+      required: false
+      description: |
+        User's subscription tier. Used to determine lock status.
+        Values: free, premium, pro, team
+        If omitted, user is treated as unauthenticated.
+      schema:
+        type: string
+        enum:
+          - free
+          - premium
+          - pro
+          - team
+
+    UserIdHeader:
+      name: X-User-Id
+      in: header
+      required: false
+      description: |
+        User's UUID for retrieving completion status.
+        If omitted, completion status is not included in response.
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    ChapterMetadata:
+      type: object
+      description: Lightweight chapter information for navigation (no content)
+      required:
+        - id
+        - title
+        - order
+        - is_locked
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Chapter unique identifier
+        title:
+          type: string
+          description: Chapter title
+          maxLength: 200
+        order:
+          type: integer
+          description: Chapter sequence number within course
+          minimum: 1
+        is_locked:
+          type: boolean
+          description: |
+            True if chapter is inaccessible to current user.
+            Based on chapter.is_premium and user tier.
+
+    NextChapterResponse:
+      type: object
+      description: Response for GET /chapters/{id}/next
+      required:
+        - chapter
+      properties:
+        chapter:
+          oneOf:
+            - $ref: '#/components/schemas/ChapterMetadata'
+            - type: 'null'
+          description: Next chapter metadata, or null if at last chapter
+        message:
+          type: string
+          nullable: true
+          description: Human-readable message when no next chapter exists
+
+    PreviousChapterResponse:
+      type: object
+      description: Response for GET /chapters/{id}/previous
+      required:
+        - chapter
+      properties:
+        chapter:
+          oneOf:
+            - $ref: '#/components/schemas/ChapterMetadata'
+            - type: 'null'
+          description: Previous chapter metadata, or null if at first chapter
+        message:
+          type: string
+          nullable: true
+          description: Human-readable message when no previous chapter exists
+
+    TOCChapter:
+      type: object
+      description: Chapter entry in table of contents
+      required:
+        - id
+        - title
+        - order
+        - is_locked
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          maxLength: 200
+        order:
+          type: integer
+          minimum: 1
+        is_locked:
+          type: boolean
+        is_completed:
+          type: boolean
+          description: |
+            Completion status (only present when user authenticated).
+            Omitted entirely for unauthenticated requests.
+
+    TableOfContentsResponse:
+      type: object
+      description: Response for GET /courses/{id}/toc
+      required:
+        - course_id
+        - course_title
+        - chapters
+        - total_chapters
+      properties:
+        course_id:
+          type: string
+          format: uuid
+        course_title:
+          type: string
+          maxLength: 200
+        chapters:
+          type: array
+          items:
+            $ref: '#/components/schemas/TOCChapter'
+          description: Ordered list of all chapters
+        total_chapters:
+          type: integer
+          minimum: 0
+          description: Total number of chapters in course
+        completed_count:
+          type: integer
+          minimum: 0
+          description: |
+            Number of completed chapters (only present when authenticated).
+            Omitted for unauthenticated requests.
+
+    CurrentChapterResponse:
+      type: object
+      description: Response for GET /users/{id}/current-chapter
+      required:
+        - course_id
+        - course_title
+        - current_chapter
+        - last_accessed
+      properties:
+        course_id:
+          type: string
+          format: uuid
+        course_title:
+          type: string
+          maxLength: 200
+        current_chapter:
+          $ref: '#/components/schemas/ChapterMetadata'
+        last_accessed:
+          type: string
+          format: date-time
+          description: When user last accessed this course
+
+    ErrorResponse:
+      type: object
+      description: Standard error response
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          description: Error code
+          enum:
+            - chapter_not_found
+            - course_not_found
+            - user_not_found
+            - position_not_found
+            - invalid_uuid
+        message:
+          type: string
+          description: Human-readable error message
+        details:
+          type: object
+          additionalProperties: true
+          description: Additional error context (optional)

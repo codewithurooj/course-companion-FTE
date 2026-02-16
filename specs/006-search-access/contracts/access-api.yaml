@@ -1,0 +1,173 @@
+# OpenAPI Contract: Access Control API
+# Feature: 006-search-access
+# Endpoint: GET /access/check
+
+openapi: "3.1.0"
+info:
+  title: Course Companion - Access Control API
+  version: "1.0.0"
+
+paths:
+  /access/check:
+    get:
+      operationId: checkAccess
+      summary: Check content access for a user
+      description: >
+        Verifies whether a user can access a specific chapter based on their
+        subscription tier. Returns a structured access decision with an
+        upgrade prompt when access is denied. Zero LLM calls — purely
+        rule-based access control.
+      tags:
+        - Access Control
+      parameters:
+        - name: user_id
+          in: query
+          required: true
+          description: The user's UUID
+          schema:
+            type: string
+            format: uuid
+        - name: chapter_id
+          in: query
+          required: true
+          description: The chapter UUID to check access for
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Access decision (granted or denied with upgrade prompt)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessDecision"
+              examples:
+                access_granted:
+                  summary: Premium user accessing premium content
+                  value:
+                    allowed: true
+                    user_tier: "premium"
+                    chapter_id: "550e8400-e29b-41d4-a716-446655440000"
+                    chapter_title: "Advanced Patterns"
+                    required_tier: null
+                    upgrade_prompt: null
+                access_denied:
+                  summary: Free user accessing premium content
+                  value:
+                    allowed: false
+                    user_tier: "free"
+                    chapter_id: "550e8400-e29b-41d4-a716-446655440000"
+                    chapter_title: "Advanced Patterns"
+                    required_tier: "premium"
+                    upgrade_prompt:
+                      required_tier: "premium"
+                      benefits:
+                        - "Access to all chapters"
+                        - "All quizzes with progress tracking"
+                        - "Full course navigation"
+                      price: "$9.99/mo"
+                      cta_text: "Upgrade to Premium"
+                free_content:
+                  summary: Free user accessing free chapter (1-3)
+                  value:
+                    allowed: true
+                    user_tier: "free"
+                    chapter_id: "660e8400-e29b-41d4-a716-446655440000"
+                    chapter_title: "Getting Started"
+                    required_tier: null
+                    upgrade_prompt: null
+        "404":
+          description: User or chapter not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail:
+                  error: "not_found"
+                  message: "Chapter not found"
+                  details:
+                    chapter_id: "550e8400-e29b-41d4-a716-446655440000"
+        "422":
+          description: Validation error (missing or invalid parameters)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+
+components:
+  schemas:
+    AccessDecision:
+      type: object
+      required: [allowed, user_tier, chapter_id, chapter_title]
+      properties:
+        allowed:
+          type: boolean
+          description: Whether the user can access the chapter
+        user_tier:
+          type: string
+          enum: [free, premium, pro, team]
+          description: The user's current subscription tier
+        chapter_id:
+          type: string
+          format: uuid
+        chapter_title:
+          type: string
+        required_tier:
+          type: string
+          nullable: true
+          enum: [premium, pro, team, null]
+          description: Minimum tier needed for access (null if access granted)
+        upgrade_prompt:
+          $ref: "#/components/schemas/UpgradePrompt"
+          nullable: true
+          description: Present only when access is denied
+
+    UpgradePrompt:
+      type: object
+      required: [required_tier, benefits, price, cta_text]
+      properties:
+        required_tier:
+          type: string
+          enum: [premium, pro, team]
+        benefits:
+          type: array
+          items:
+            type: string
+          description: List of benefits the user would gain
+        price:
+          type: string
+          description: Display price (e.g., "$9.99/mo")
+        cta_text:
+          type: string
+          description: Call-to-action button text
+
+    ErrorResponse:
+      type: object
+      properties:
+        detail:
+          type: object
+          properties:
+            error:
+              type: string
+            message:
+              type: string
+            details:
+              type: object
+
+    ValidationError:
+      type: object
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            properties:
+              loc:
+                type: array
+                items:
+                  type: string
+              msg:
+                type: string
+              type:
+                type: string

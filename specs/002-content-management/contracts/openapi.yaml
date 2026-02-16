@@ -1,0 +1,475 @@
+openapi: 3.1.0
+info:
+  title: Course Companion FTE - Content Management API
+  description: |
+    REST API for managing course content delivery.
+
+    **Phase 1 Constraint**: All content is served verbatim from Cloudflare R2.
+    No LLM processing occurs in the backend.
+  version: 1.0.0
+  contact:
+    name: Course Companion FTE Team
+
+servers:
+  - url: http://localhost:8000
+    description: Development server
+  - url: https://api.coursecompanion.example.com
+    description: Production server
+
+tags:
+  - name: Courses
+    description: Course catalog and details
+  - name: Chapters
+    description: Chapter content delivery
+
+paths:
+  /courses:
+    get:
+      tags:
+        - Courses
+      summary: List all courses
+      description: |
+        Returns a paginated list of all published courses with metadata.
+        Performance target: < 500ms for up to 100 courses (SC-001).
+      operationId: listCourses
+      parameters:
+        - name: offset
+          in: query
+          description: Number of items to skip
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+        - name: limit
+          in: query
+          description: Maximum number of items to return
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: List of courses
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoursesListResponse'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /courses/{course_id}:
+    get:
+      tags:
+        - Courses
+      summary: Get course details
+      description: |
+        Returns detailed information about a specific course including chapter previews.
+        Shows which chapters are free vs premium.
+      operationId: getCourse
+      parameters:
+        - name: course_id
+          in: path
+          required: true
+          description: Unique course identifier
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Course details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /courses/{course_id}/chapters:
+    get:
+      tags:
+        - Chapters
+      summary: List course chapters
+      description: |
+        Returns an ordered list of all chapters in a course.
+        Chapters are sorted by their order field.
+      operationId: listCourseChapters
+      parameters:
+        - name: course_id
+          in: path
+          required: true
+          description: Unique course identifier
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: List of chapters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChapterListResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /chapters/{chapter_id}:
+    get:
+      tags:
+        - Chapters
+      summary: Get chapter content
+      description: |
+        Returns the full chapter content exactly as stored in R2.
+        Content is served verbatim with 100% fidelity (SC-003).
+
+        **Premium Gating**: Returns 403 for premium chapters when accessed by free users.
+
+        **Versioning**: Optionally request a specific content version.
+
+        Performance target: < 300ms for content up to 500KB (SC-002).
+      operationId: getChapterContent
+      parameters:
+        - name: chapter_id
+          in: path
+          required: true
+          description: Unique chapter identifier
+          schema:
+            type: string
+            format: uuid
+        - name: version
+          in: query
+          required: false
+          description: Specific content version to retrieve. Returns latest if omitted.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Chapter content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChapterContent'
+        '403':
+          $ref: '#/components/responses/PremiumRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+components:
+  schemas:
+    # Course Schemas
+    CourseListItem:
+      type: object
+      required:
+        - id
+        - title
+        - slug
+        - chapter_count
+        - total_duration_minutes
+        - free_chapter_count
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique course identifier
+        title:
+          type: string
+          maxLength: 200
+          description: Course title
+        description:
+          type: string
+          nullable: true
+          description: Course description
+        slug:
+          type: string
+          maxLength: 100
+          description: URL-friendly identifier
+        thumbnail_url:
+          type: string
+          format: uri
+          nullable: true
+          description: Cover image URL
+        chapter_count:
+          type: integer
+          minimum: 0
+          description: Total number of chapters
+        total_duration_minutes:
+          type: integer
+          minimum: 0
+          description: Sum of all chapter durations
+        free_chapter_count:
+          type: integer
+          minimum: 0
+          description: Number of free chapters
+
+    CourseDetail:
+      allOf:
+        - $ref: '#/components/schemas/CourseListItem'
+        - type: object
+          required:
+            - is_published
+            - created_at
+            - updated_at
+            - chapters
+          properties:
+            is_published:
+              type: boolean
+              description: Whether course is visible to users
+            created_at:
+              type: string
+              format: date-time
+              description: Course creation timestamp
+            updated_at:
+              type: string
+              format: date-time
+              description: Last modification timestamp
+            chapters:
+              type: array
+              items:
+                $ref: '#/components/schemas/ChapterPreview'
+              description: List of chapters with basic info
+
+    CoursesListResponse:
+      type: object
+      required:
+        - courses
+        - pagination
+      properties:
+        courses:
+          type: array
+          items:
+            $ref: '#/components/schemas/CourseListItem'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    # Chapter Schemas
+    ChapterPreview:
+      type: object
+      required:
+        - id
+        - title
+        - order
+        - estimated_minutes
+        - is_premium
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique chapter identifier
+        title:
+          type: string
+          maxLength: 200
+          description: Chapter title
+        order:
+          type: integer
+          minimum: 1
+          description: Sequence within course
+        estimated_minutes:
+          type: integer
+          minimum: 1
+          description: Estimated reading time
+        is_premium:
+          type: boolean
+          description: Whether chapter requires premium subscription
+
+    ChapterListItem:
+      allOf:
+        - $ref: '#/components/schemas/ChapterPreview'
+        - type: object
+          required:
+            - current_version
+          properties:
+            current_version:
+              type: integer
+              minimum: 1
+              description: Current content version number
+
+    ChapterContent:
+      type: object
+      required:
+        - id
+        - title
+        - content
+        - content_type
+        - order
+        - estimated_minutes
+        - is_premium
+        - version
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique chapter identifier
+        title:
+          type: string
+          maxLength: 200
+          description: Chapter title
+        content:
+          type: string
+          description: |
+            Raw chapter content exactly as stored.
+            May contain markdown, code blocks, and media URLs.
+        content_type:
+          type: string
+          enum:
+            - text/markdown
+            - text/plain
+            - application/json
+          description: MIME type of the content
+        order:
+          type: integer
+          minimum: 1
+          description: Sequence within course
+        estimated_minutes:
+          type: integer
+          minimum: 1
+          description: Estimated reading time
+        is_premium:
+          type: boolean
+          description: Whether chapter requires premium subscription
+        version:
+          type: integer
+          minimum: 1
+          description: Content version number
+
+    ChapterListResponse:
+      type: object
+      required:
+        - course_id
+        - course_title
+        - chapters
+      properties:
+        course_id:
+          type: string
+          format: uuid
+          description: Parent course identifier
+        course_title:
+          type: string
+          description: Parent course title
+        chapters:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChapterListItem'
+          description: Ordered list of chapters
+
+    # Common Schemas
+    PaginationMeta:
+      type: object
+      required:
+        - offset
+        - limit
+        - total
+        - has_more
+      properties:
+        offset:
+          type: integer
+          minimum: 0
+          description: Number of items skipped
+        limit:
+          type: integer
+          minimum: 1
+          description: Maximum items per page
+        total:
+          type: integer
+          minimum: 0
+          description: Total number of items
+        has_more:
+          type: boolean
+          description: Whether more items exist after this page
+
+    ErrorDetail:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          description: Error code
+          enum:
+            - not_found
+            - premium_required
+            - version_not_found
+            - service_unavailable
+            - internal_error
+        message:
+          type: string
+          description: Human-readable error message
+        details:
+          type: object
+          additionalProperties: true
+          description: Additional error context
+
+  responses:
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              detail:
+                $ref: '#/components/schemas/ErrorDetail'
+          example:
+            detail:
+              error: not_found
+              message: Course not found
+              details:
+                course_id: "550e8400-e29b-41d4-a716-446655440000"
+
+    PremiumRequired:
+      description: Premium subscription required
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              detail:
+                $ref: '#/components/schemas/ErrorDetail'
+          example:
+            detail:
+              error: premium_required
+              message: This chapter requires a premium subscription
+              details:
+                chapter_id: "550e8400-e29b-41d4-a716-446655440001"
+                required_tier: premium
+
+    ServiceUnavailable:
+      description: Content storage temporarily unavailable
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          description: Seconds to wait before retrying
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              detail:
+                $ref: '#/components/schemas/ErrorDetail'
+          example:
+            detail:
+              error: service_unavailable
+              message: Content storage temporarily unavailable
+              details:
+                retry_after: 30
+
+    InternalError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              detail:
+                $ref: '#/components/schemas/ErrorDetail'
+          example:
+            detail:
+              error: internal_error
+              message: An unexpected error occurred

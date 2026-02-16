@@ -1,0 +1,362 @@
+openapi: 3.1.0
+info:
+  title: Course Companion FTE API
+  description: |
+    Digital Full-Time Equivalent educational tutor backend API.
+    Phase 1: Zero-Backend-LLM - All endpoints are deterministic.
+  version: 0.1.0
+  contact:
+    name: Course Companion Team
+  license:
+    name: MIT
+
+servers:
+  - url: http://localhost:8000
+    description: Development server
+  - url: https://api.coursecompanion.example.com
+    description: Production server
+
+tags:
+  - name: Health
+    description: Service health and status endpoints
+  - name: Chapters
+    description: Course chapter content endpoints (Phase 1)
+  - name: Quizzes
+    description: Quiz submission and grading endpoints (Phase 1)
+  - name: Progress
+    description: User progress tracking endpoints (Phase 1)
+  - name: Access
+    description: Access control and freemium gating (Phase 1)
+
+paths:
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Health Check
+      description: |
+        Returns the health status of the service and its components.
+        Includes database and storage connectivity status.
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              examples:
+                healthy:
+                  summary: All components healthy
+                  value:
+                    status: healthy
+                    timestamp: "2026-02-05T10:00:00Z"
+                    version: "0.1.0"
+                    components:
+                      database:
+                        status: healthy
+                        latency_ms: 5.2
+                      storage:
+                        status: healthy
+                        latency_ms: 120.5
+                degraded:
+                  summary: Some components degraded
+                  value:
+                    status: degraded
+                    timestamp: "2026-02-05T10:00:00Z"
+                    version: "0.1.0"
+                    components:
+                      database:
+                        status: healthy
+                        latency_ms: 5.2
+                      storage:
+                        status: unhealthy
+                        message: "Connection timeout"
+        '503':
+          description: Service is unhealthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /docs:
+    get:
+      tags:
+        - Health
+      summary: OpenAPI Documentation (Swagger UI)
+      description: Interactive API documentation
+      operationId: swaggerDocs
+      responses:
+        '200':
+          description: Swagger UI HTML page
+
+  /redoc:
+    get:
+      tags:
+        - Health
+      summary: OpenAPI Documentation (ReDoc)
+      description: Alternative API documentation view
+      operationId: redocDocs
+      responses:
+        '200':
+          description: ReDoc HTML page
+
+components:
+  schemas:
+    HealthStatus:
+      type: string
+      enum:
+        - healthy
+        - degraded
+        - unhealthy
+      description: Health status indicator
+
+    ComponentHealth:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          $ref: '#/components/schemas/HealthStatus'
+        latency_ms:
+          type: number
+          format: float
+          description: Response latency in milliseconds
+          example: 5.2
+        message:
+          type: string
+          description: Additional status message
+          example: "Connection timeout"
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - timestamp
+        - version
+        - components
+      properties:
+        status:
+          $ref: '#/components/schemas/HealthStatus'
+        timestamp:
+          type: string
+          format: date-time
+          description: ISO 8601 timestamp
+          example: "2026-02-05T10:00:00Z"
+        version:
+          type: string
+          description: Application version
+          example: "0.1.0"
+        components:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/ComponentHealth'
+          example:
+            database:
+              status: healthy
+              latency_ms: 5.2
+            storage:
+              status: healthy
+              latency_ms: 120.5
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          description: Error code
+          example: "VALIDATION_ERROR"
+        message:
+          type: string
+          description: Human-readable error message
+          example: "Invalid request parameters"
+        details:
+          type: object
+          additionalProperties: true
+          description: Additional error context
+
+    SubscriptionTier:
+      type: string
+      enum:
+        - free
+        - premium
+        - pro
+        - team
+      description: User subscription level
+
+    QuizType:
+      type: string
+      enum:
+        - practice
+        - graded
+      description: Quiz category
+
+    # Entity schemas (for future endpoints)
+
+    UserResponse:
+      type: object
+      required:
+        - id
+        - email
+        - display_name
+        - subscription_tier
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        email:
+          type: string
+          format: email
+          example: "user@example.com"
+        display_name:
+          type: string
+          example: "John Doe"
+        subscription_tier:
+          $ref: '#/components/schemas/SubscriptionTier'
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-02-05T10:00:00Z"
+
+    CourseResponse:
+      type: object
+      required:
+        - id
+        - title
+        - slug
+        - is_published
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          example: "Python for Beginners"
+        description:
+          type: string
+          nullable: true
+          example: "Learn Python from scratch"
+        slug:
+          type: string
+          example: "python-for-beginners"
+        is_published:
+          type: boolean
+          example: true
+        created_at:
+          type: string
+          format: date-time
+
+    ChapterResponse:
+      type: object
+      required:
+        - id
+        - course_id
+        - title
+        - order
+        - estimated_minutes
+        - is_free
+      properties:
+        id:
+          type: string
+          format: uuid
+        course_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          example: "Introduction to Variables"
+        content_path:
+          type: string
+          nullable: true
+          example: "courses/python-101/chapter-1.md"
+        order:
+          type: integer
+          minimum: 1
+          example: 1
+        estimated_minutes:
+          type: integer
+          minimum: 1
+          example: 15
+        is_free:
+          type: boolean
+          example: true
+
+    QuizOption:
+      type: object
+      required:
+        - id
+        - text
+      properties:
+        id:
+          type: string
+          example: "a"
+        text:
+          type: string
+          example: "A variable stores data"
+
+    QuizQuestion:
+      type: object
+      required:
+        - id
+        - text
+        - options
+      properties:
+        id:
+          type: string
+          example: "q1"
+        text:
+          type: string
+          example: "What is a variable?"
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuizOption'
+          minItems: 2
+
+    QuizResponse:
+      type: object
+      required:
+        - id
+        - chapter_id
+        - title
+        - questions
+        - passing_score
+        - quiz_type
+      properties:
+        id:
+          type: string
+          format: uuid
+        chapter_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          example: "Variables Quiz"
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuizQuestion'
+        passing_score:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 70
+        quiz_type:
+          $ref: '#/components/schemas/QuizType'
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token for authenticated requests (Phase 2+)
+
+# Security applied globally (Phase 2+)
+# security:
+#   - bearerAuth: []

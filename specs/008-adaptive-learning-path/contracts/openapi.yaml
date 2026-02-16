@@ -1,0 +1,371 @@
+openapi: 3.1.0
+info:
+  title: Course Companion FTE — Premium API (Adaptive Learning Path)
+  version: 0.1.0
+  description: |
+    Phase 2 premium endpoints for the Adaptive Learning Path feature.
+    All endpoints require Pro-tier (or higher) subscription and API key authentication.
+
+servers:
+  - url: /premium
+    description: Premium route namespace
+
+paths:
+  /adaptive-path:
+    post:
+      operationId: generateAdaptivePath
+      summary: Generate personalized learning path
+      description: |
+        Analyzes the authenticated user's quiz scores, chapter progress, and time-on-task
+        to generate a personalized learning path using AI. Requires Pro-tier subscription.
+        User-initiated only (FR-004).
+      tags: [Adaptive Learning Path]
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdaptivePathRequest'
+      responses:
+        '200':
+          description: Learning path generated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdaptivePathResponse'
+        '403':
+          description: Access denied (wrong tier or expired subscription)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PremiumAccessDenied'
+        '422':
+          description: Insufficient learning data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InsufficientDataError'
+        '429':
+          description: Monthly cost ceiling reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CostCeilingReached'
+        '503':
+          description: AI service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceUnavailableError'
+
+  /usage:
+    get:
+      operationId: getUsageSummary
+      summary: Get monthly premium feature usage summary
+      description: |
+        Returns the authenticated user's premium feature usage for the current
+        billing cycle, including total requests, tokens, cost, and remaining allowance.
+      tags: [Usage Tracking]
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Usage summary retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageSummaryResponse'
+        '403':
+          description: Access denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PremiumAccessDenied'
+
+  /usage/details:
+    get:
+      operationId: getUsageDetails
+      summary: Get detailed usage breakdown
+      description: |
+        Returns detailed breakdown of premium feature usage by feature type and date.
+      tags: [Usage Tracking]
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Usage details retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageDetailsResponse'
+        '403':
+          description: Access denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PremiumAccessDenied'
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+
+  schemas:
+    AdaptivePathRequest:
+      type: object
+      description: Optional parameters for path generation
+      properties:
+        focus_preference:
+          type: string
+          enum: [weakest_areas, upcoming_content, review_all]
+          default: weakest_areas
+          description: User's preferred focus for recommendations
+
+    AdaptivePathResponse:
+      type: object
+      required:
+        - recommended_chapters
+        - focus_areas
+        - estimated_study_time_minutes
+        - reasoning
+        - generated_at
+      properties:
+        recommended_chapters:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecommendedChapter'
+          description: Ordered list of recommended chapters
+        focus_areas:
+          type: array
+          items:
+            type: string
+          description: Specific topics/concepts to focus on
+        estimated_study_time_minutes:
+          type: integer
+          minimum: 0
+          description: Estimated total study time in minutes
+        reasoning:
+          type: string
+          description: AI-generated explanation of why these recommendations were made
+        generated_at:
+          type: string
+          format: date-time
+          description: When this path was generated
+        usage_warning:
+          type: string
+          nullable: true
+          description: Warning message if approaching cost ceiling (80%+)
+
+    RecommendedChapter:
+      type: object
+      required:
+        - chapter_id
+        - chapter_title
+        - priority
+        - reason
+      properties:
+        chapter_id:
+          type: string
+          format: uuid
+        chapter_title:
+          type: string
+        priority:
+          type: integer
+          minimum: 1
+          description: Recommendation priority (1 = highest)
+        reason:
+          type: string
+          description: Why this chapter is recommended
+
+    PremiumAccessDenied:
+      type: object
+      required:
+        - error
+        - detail
+        - required_tier
+      properties:
+        error:
+          type: string
+          const: premium_access_denied
+        detail:
+          type: string
+          description: Human-readable explanation
+        required_tier:
+          type: string
+          enum: [pro, team]
+        upgrade_prompt:
+          $ref: '#/components/schemas/UpgradePrompt'
+        renewal_required:
+          type: boolean
+          default: false
+          description: True if subscription expired (vs. wrong tier)
+
+    UpgradePrompt:
+      type: object
+      properties:
+        price:
+          type: string
+        benefits:
+          type: array
+          items:
+            type: string
+        cta_text:
+          type: string
+
+    InsufficientDataError:
+      type: object
+      required:
+        - error
+        - detail
+        - minimum_quizzes_required
+        - quizzes_completed
+      properties:
+        error:
+          type: string
+          const: insufficient_data
+        detail:
+          type: string
+        minimum_quizzes_required:
+          type: integer
+        quizzes_completed:
+          type: integer
+        suggestions:
+          type: array
+          items:
+            type: string
+
+    CostCeilingReached:
+      type: object
+      required:
+        - error
+        - detail
+        - reset_date
+      properties:
+        error:
+          type: string
+          const: cost_ceiling_reached
+        detail:
+          type: string
+          description: Friendly message about reaching the monthly limit
+        reset_date:
+          type: string
+          format: date
+          description: When usage resets (next billing cycle)
+        current_usage_usd:
+          type: number
+        monthly_limit_usd:
+          type: number
+
+    ServiceUnavailableError:
+      type: object
+      required:
+        - error
+        - detail
+      properties:
+        error:
+          type: string
+          const: ai_service_unavailable
+        detail:
+          type: string
+          description: AI service is temporarily unavailable; try again later
+        retry_after_seconds:
+          type: integer
+
+    UsageSummaryResponse:
+      type: object
+      required:
+        - billing_cycle_start
+        - billing_cycle_end
+        - total_requests
+        - total_input_tokens
+        - total_output_tokens
+        - total_cost_usd
+        - monthly_limit_usd
+        - remaining_usd
+        - usage_percentage
+      properties:
+        billing_cycle_start:
+          type: string
+          format: date
+        billing_cycle_end:
+          type: string
+          format: date
+        total_requests:
+          type: integer
+        total_input_tokens:
+          type: integer
+        total_output_tokens:
+          type: integer
+        total_cost_usd:
+          type: number
+        monthly_limit_usd:
+          type: number
+        remaining_usd:
+          type: number
+        usage_percentage:
+          type: number
+          description: Percentage of monthly limit consumed (0-100+)
+
+    UsageDetailsResponse:
+      type: object
+      required:
+        - records
+        - total
+        - page
+        - per_page
+      properties:
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageDetailRecord'
+        total:
+          type: integer
+        page:
+          type: integer
+        per_page:
+          type: integer
+
+    UsageDetailRecord:
+      type: object
+      required:
+        - id
+        - feature
+        - input_tokens
+        - output_tokens
+        - cost_usd
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        feature:
+          type: string
+        input_tokens:
+          type: integer
+        output_tokens:
+          type: integer
+        cost_usd:
+          type: number
+        model_id:
+          type: string
+        created_at:
+          type: string
+          format: date-time
